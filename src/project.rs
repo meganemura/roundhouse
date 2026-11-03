@@ -15478,7 +15478,10 @@ module ActionMailer\n  module Delivery\n    def self.deliver(method, mail, smtp_
 const ACTION_MAILER_DELIVERY_STUB_RBS: &str = "module ActionMailer\n  module Delivery\n\
     def self.deliver: (Symbol method, Message mail, Hash[Symbol, untyped] smtp_settings) -> bot\n  end\nend\n";
 
-fn spin_shape(files: Vec<(String, String)>) -> Result<Vec<(String, String)>, String> {
+fn spin_shape(mut files: Vec<(String, String)>) -> Result<Vec<(String, String)>, String> {
+    // Host SQL instead of libsqlite3 when ROUNDHOUSE_HOST_SQL is 1 or 2.
+    // No-op otherwise, so the sqlite pool stays the spinel default.
+    crate::emit::host_sql::apply_if_requested(&mut files);
     use crate::det::HashSet;
 
     // 1. sig/ tree → file-adjacent sidecars.

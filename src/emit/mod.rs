@@ -13,6 +13,7 @@ pub mod elixir;
 pub mod fractal;
 pub mod futamura;
 pub mod go;
+pub mod host_sql;
 pub mod kotlin;
 pub mod python;
 pub mod roda;
