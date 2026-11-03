@@ -685,6 +685,9 @@ fn widen_spinel_base_on_sigs(src: &str) -> String {
 /// refuses the element (`sp_HashConfig *`). Roundhouse keeps the
 /// precise array type for Bar A/B; only the Spinel tree widens it.
 pub fn widen_spinel_hash_config_arrays(files: &mut [(String, String)]) {
+    // One request on stdin when ROUNDHOUSE_CGI=1. No-op otherwise, so
+    // the native Tep::Server listen loop stays in the spinel binary.
+    crate::emit::cgi_entry::apply_if_requested(files);
     const NARROW: &str = "Array[ActiveRecord::DatabaseConfigurations::HashConfig]";
     const WIDE: &str = "Array[untyped]";
     for (path, content) in files.iter_mut() {

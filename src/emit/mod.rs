@@ -5,6 +5,7 @@
 
 pub mod audit;
 mod controller_ivars;
+pub mod cgi_entry;
 pub mod crystal;
 pub mod csharp;
 pub mod diagnostics;

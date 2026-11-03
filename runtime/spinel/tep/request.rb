@@ -22,6 +22,10 @@ module Tep
     # (`Main.request_body_params` returns nil for it).
     attr_accessor :json_body_malformed
     attr_accessor :remote_host
+    # Rack's SCRIPT_NAME. Empty when the app is mounted at the root.
+    # from_rack copies the CGI field; Main.dispatch puts it on the
+    # Rails request so route helpers and redirects keep the prefix.
+    attr_accessor :script_name
     attr_accessor :listener_transport
     attr_accessor :body_failure_status
     attr_accessor :ivars
@@ -51,6 +55,7 @@ module Tep
       # poly-receiver dispatch. Roundhouse uses ActionDispatch::Session.
       @raw_body     = +""             # same reasoning as req_headers
       @remote_host  = +""
+      @script_name  = +""
       @listener_transport = ""
       @body_failure_status = 0
       @passed       = false          # `pass` flag: skip to the next matching route
