@@ -20,6 +20,7 @@ pub mod rust;
 pub mod shared;
 pub mod swift;
 pub mod typescript;
+pub mod wasi_concurrency;
 
 use std::path::PathBuf;
 

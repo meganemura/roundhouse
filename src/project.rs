@@ -15444,7 +15444,10 @@ fn apply_image_processor_wiring(files: &mut [(String, String)]) -> Result<bool, 
 /// `roundhouse.yml`'s `spinel.int_overflow` on every compile the Makefile
 /// runs: the app binary through `spin build` (which passes what follows
 /// `--` to the compiler) or the raw compiler, and each test binary.
-fn apply_spinel_int_overflow(files: &mut [(String, String)], app: &App) {
+fn apply_spinel_int_overflow(files: &mut Vec<(String, String)>, app: &App) {
+    // wasm32-wasi cannot name Thread or allocate a fiber stack. No-op
+    // unless ROUNDHOUSE_WASI=1, so the native spinel binary is unchanged.
+    crate::emit::wasi_concurrency::apply_if_requested(files);
     let Some(mode) = app.spinel_int_overflow.as_deref() else { return };
     let flag = format!("--int-overflow={mode}");
     let Some((_, makefile)) = files.iter_mut().find(|(p, _)| p == "Makefile") else { return };
