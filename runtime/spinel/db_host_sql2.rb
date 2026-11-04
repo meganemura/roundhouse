@@ -7,10 +7,17 @@ require_relative "active_support_time_parsing"
 # before that call. The reply is split on "\n" and the tag is line 0:
 #
 #   S\n<cell>\t<cell>\n.\n<name>\t<name>\n
-#                         rows, then a column-name line. An empty cell is
-#                         NULL. The row loop stops at ".". The name line is
-#                         present for a zero-row result. A missing name line
-#                         is a legacy reply: width comes from the first row.
+#                         rows, then a column-name line. The row loop stops
+#                         at a line whose text is exactly ".". Cells and
+#                         names share one escaping: "\\" is a backslash,
+#                         "\t" a tab, "\n" a line feed, "\r" a carriage
+#                         return, "\0" a NUL, "\." a dot. A cell whose whole
+#                         text is "\N" is SQL NULL. An empty cell is the
+#                         empty string, not NULL. Other UTF-8 bytes are
+#                         copied unchanged, so a non-ASCII value round-trips.
+#                         The name line is present for a zero-row result. A
+#                         missing name line is a legacy reply: width comes
+#                         from the first row.
 #   I\n<rowid>\n             last_insert_rowid, and changes = 1
 #   U\n<changes>\n           changes from line 1; a third line, when
 #                            present, replaces last_insert_rowid
@@ -184,6 +191,31 @@ module Db
     b.nil? ? "NULL" : escape_bool(b)
   end
 
+  # Nullable writes and `IN (...)` lists. The sqlite pool in db.rb
+  # already has these. Model insert/update and eager-load of a has_many
+  # call them, so a host adapter that omits them does not link.
+  def self.escape_string_opt(s)
+    s.nil? ? "NULL" : escape_string(s)
+  end
+
+  def self.escape_int_opt(n)
+    n.nil? ? "NULL" : escape_int(n)
+  end
+
+  def self.escape_float_opt(f)
+    f.nil? ? "NULL" : f.to_f.to_s
+  end
+
+  def self.escape_int_list(ids)
+    return "NULL" if ids.empty?
+    ids.map { |i| i.to_i.to_s }.join(", ")
+  end
+
+  def self.escape_string_list(ids)
+    return "NULL" if ids.empty?
+    ids.map { |i| escape_string(i.to_s) }.join(", ")
+  end
+
   def self.database_path
     ""
   end
@@ -316,6 +348,10 @@ module Db
   def self.apply_callback_code(code)
     if code == 0 || code == 1
       nil
+    elsif code == -2
+      # The host retried the request transaction and every attempt
+      # conflicted. Rails maps SQLite3::BusyException to this class.
+      raise ActiveRecord::StatementTimeout, "SQLite database is busy"
     else
       err = @pending_error
       @pending_error = nil
@@ -456,29 +492,63 @@ module Db
     cursor.index < cursor.rows.length
   end
 
+  # Inverse of the host's cell encoder. "\N" alone is NULL. An empty
+  # cell is "". See the S-reply comment above.
+  def self.decode_cell(raw)
+    return nil if raw.nil? || raw == "\\N"
+    out = +""
+    i = 0
+    while i < raw.length
+      c = raw[i, 1]
+      if c != "\\"
+        out << c
+        i += 1
+        next
+      end
+      n = raw[i + 1, 1]
+      if n == "\\"
+        out << "\\"
+      elsif n == "t"
+        out << "\t"
+      elsif n == "n"
+        out << "\n"
+      elsif n == "r"
+        out << "\r"
+      elsif n == "0"
+        out << "\0"
+      elsif n == "."
+        out << "."
+      else
+        out << (n.nil? ? "\\" : n)
+      end
+      i += 2
+    end
+    out
+  end
+
   def self.cell(stmt, i)
     materialize(stmt)
     cursor = @stmts[stmt]
     row = cursor.rows[cursor.index]
-    return "" if row.nil?
-    value = row[i]
-    value.nil? ? "" : value
+    return nil if row.nil?
+    decode_cell(row[i])
   end
 
   def self.column_int(stmt, i)
-    cell(stmt, i).to_i
+    text = cell(stmt, i)
+    return 0 if text.nil? || text.empty?
+    text.to_i
   end
 
   def self.column_text(stmt, i)
-    cell(stmt, i).to_s
+    text = cell(stmt, i)
+    text.nil? ? "" : text.to_s
   end
 
-  # An empty cell is NULL on this wire. A nilable string reads that as
-  # nil; column_text keeps the empty string for a non-nil slot.
+  # NULL is nil. The empty string stays empty, which is what SQLite
+  # returns for a text column that is not NULL.
   def self.column_text_opt(stmt, i)
-    text = cell(stmt, i)
-    return nil if text.nil? || text.empty?
-    text
+    cell(stmt, i)
   end
 
   def self.integer_text?(text)
@@ -513,7 +583,7 @@ module Db
     materialize(stmt)
     cursor = @stmts[stmt]
     cols = cursor.columns
-    return cols[i] if !cols.nil? && i < cols.length
+    return decode_cell(cols[i]).to_s if !cols.nil? && i < cols.length
     "c" + i.to_s
   end
 
