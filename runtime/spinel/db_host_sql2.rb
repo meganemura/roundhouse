@@ -224,6 +224,19 @@ module Db
     0
   end
 
+  # The host keeps no replay cache, so there is nothing to suspend.
+  def self.query_cache_begin
+    nil
+  end
+
+  def self.query_cache_end
+    nil
+  end
+
+  def self.query_cache_enabled?
+    false
+  end
+
   # ActiveRecord's transaction bookkeeping. One request, one instance,
   # so these live on the module. The arrays are seeded and cleared so
   # their element type is fixed before the first push.
@@ -467,22 +480,46 @@ module Db
     return if cursor.ran
     text = invoke(apply_binds(cursor.sql, cursor.binds))
     lines = reply_lines(text)
-    kind = lines[0]
-    raise lines[1].to_s if kind == "E"
-    if kind == "S"
-      i = 1
-      while i < lines.length && lines[i] != "."
-        cursor.rows << lines[i].split("\t", -1)
-        i = i + 1
-      end
-      if lines[i] == "." && i + 1 < lines.length
-        cursor.columns = lines[i + 1].split("\t", -1)
-      end
+    if lines[0] == "S"
+      read_rows(cursor, lines)
     else
       read_write(text)
     end
     cursor.ran = true
     nil
+  end
+
+  def self.read_rows(cursor, lines)
+    i = 1
+    while i < lines.length && lines[i] != "."
+      cursor.rows << lines[i].split("\t", -1)
+      i = i + 1
+    end
+    if lines[i] == "." && i + 1 < lines.length
+      cursor.columns = lines[i + 1].split("\t", -1)
+    end
+    nil
+  end
+
+  # A write with a RETURNING clause (`insert_all`). The host runs it
+  # and answers S rows, read as `prepare`'s are. `changes` is the number
+  # of returned rows. last_insert_rowid does not change. A host that
+  # answers I or U has dropped the rows, so this raises instead of
+  # returning an empty set.
+  def self.exec_returning(sql)
+    stmt = prepare(sql)
+    cursor = @stmts[stmt]
+    lines = reply_lines(invoke(sql))
+    kind = lines[0].to_s
+    raise lines[1].to_s if kind == "E"
+    if kind != "S"
+      raise "Db.exec_returning: the host answered " + kind + " without rows for a RETURNING write. " +
+        "The host must answer S rows for RETURNING, also inside a host transaction: " + sql
+    end
+    read_rows(cursor, lines)
+    cursor.ran = true
+    @changes = cursor.rows.length
+    stmt
   end
 
   def self.step?(stmt)
