@@ -551,6 +551,34 @@ module Db
     cell(stmt, i)
   end
 
+  def self.column_int_opt(stmt, i)
+    text = cell(stmt, i)
+    return nil if text.nil?
+    text.to_i
+  end
+
+  def self.column_float(stmt, i)
+    text = cell(stmt, i)
+    return 0.0 if text.nil? || text.empty?
+    text.to_f
+  end
+
+  def self.column_float_opt(stmt, i)
+    text = cell(stmt, i)
+    return nil if text.nil?
+    text.to_f
+  end
+
+  def self.column_bool(stmt, i)
+    column_int(stmt, i) != 0
+  end
+
+  def self.column_bool_opt(stmt, i)
+    text = cell(stmt, i)
+    return nil if text.nil?
+    text.to_i != 0
+  end
+
   def self.integer_text?(text)
     return false if text.nil? || text.empty?
     i = 0
