@@ -52,7 +52,10 @@ fn under(dir: &str) -> impl Iterator<Item = (&'static str, &'static str)> {
     })
 }
 
-/// Real framework and shim declarations, without tests or emit scaffolds.
+/// Real framework and shim declarations, without tests, emit scaffolds,
+/// or the wasm32-wasi stand-ins (`runtime/spinel/wasi/`), which only a
+/// ROUNDHOUSE_WASI tree carries and which must not answer for the real
+/// libraries (their `OpenSSL::SSL` hid the stdlib one from every tree).
 pub(crate) fn ruby_sources() -> impl Iterator<Item = (&'static str, &'static str)> {
     FILES
         .iter()
@@ -61,7 +64,7 @@ pub(crate) fn ruby_sources() -> impl Iterator<Item = (&'static str, &'static str
                 && path.ends_with(".rb")
                 && !path
                     .split('/')
-                    .any(|part| part == "test" || part == "scaffold")
+                    .any(|part| part == "test" || part == "scaffold" || part == "wasi")
         })
         .map(|(path, text)| (*path, *text))
 }

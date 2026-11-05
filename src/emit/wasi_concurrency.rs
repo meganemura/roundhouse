@@ -5,8 +5,19 @@
 //! The native spinel binary still uses those names. Set
 //! `ROUNDHOUSE_WASI=1` while emitting `--target spinel` to rewrite the
 //! constructors and to tolerate the scheduler's fiber seed failing.
+//! The same flag swaps Net::HTTP and OpenSSL for stand-ins: Spinel's
+//! net package starts a Thread through its timeout package, and its
+//! openssl package has no wasm32-wasi object.
 
 const WASM_SLOT: &str = include_str!("../../runtime/spinel/wasm_slot.rb");
+// In runtime/spinel/wasi/: walk_flat copies only runtime/spinel/*.rb, and
+// ruby_sources skips wasi/, so no tree emits these or resolves names by them.
+const NET_HTTP_WASI: &str = include_str!("../../runtime/spinel/wasi/net_http.rb");
+const OPENSSL_WASI: &str = include_str!("../../runtime/spinel/wasi/openssl.rb");
+
+// Spinel's openssl package is glue over the system libssl and has no
+// wasm32-wasi object, so the link fails on any file that requires it.
+const OPENSSL_REQUIRES: &[&str] = &["require \"openssl\"\n", "require 'openssl'\n"];
 
 // `concat!` keeps the indentation. A `\` line continuation in a string
 // drops the following line's leading spaces, so the seed would not match.
@@ -112,23 +123,41 @@ pub fn apply(files: &mut Vec<(String, String)>) {
         // library. Signed cookies use sp_crypto. cookies.encrypted and
         // MessageEncryptor call the AES methods, which raise instead of
         // returning empty ciphertext.
+        // Every file loses the require; boot loads `runtime/openssl_wasi`,
+        // which keeps the names a rescue clause or a setting spells.
+        for require in OPENSSL_REQUIRES {
+            if content.contains(require) {
+                *content = content.replace(require, "");
+            }
+        }
         if path == "runtime/message_digest.rb" {
-            *content = content.replace("require \"openssl\"\n", "");
             for (from, to) in AES_RAISES {
                 if content.contains(from) {
                     *content = content.replace(from, to);
                 }
             }
         }
+        // The reopen over Spinel's net package pulls in that package's
+        // `require "timeout"` (a Thread) and `require "openssl"`. There is
+        // no outbound socket on wasm32-wasi, so the client never connects.
+        if path == "runtime/net_http.rb" {
+            *content = NET_HTTP_WASI.to_string();
+        }
         if path == "boot.rb" && !content.contains("runtime/wasm_slot") {
             let needle = "require_relative \"runtime/sqlite_adapter\"\n";
             if let Some(at) = content.find(needle) {
-                content.insert_str(at, "require_relative \"runtime/wasm_slot\"\n");
+                content.insert_str(
+                    at,
+                    "require_relative \"runtime/openssl_wasi\"\nrequire_relative \"runtime/wasm_slot\"\n",
+                );
             }
         }
     }
     if !files.iter().any(|(path, _)| path == "runtime/wasm_slot.rb") {
         files.push(("runtime/wasm_slot.rb".to_string(), WASM_SLOT.to_string()));
+    }
+    if !files.iter().any(|(path, _)| path == "runtime/openssl_wasi.rb") {
+        files.push(("runtime/openssl_wasi.rb".to_string(), OPENSSL_WASI.to_string()));
     }
 }
 
@@ -179,13 +208,45 @@ mod tests {
         assert!(state.contains("Tep::Server::Threaded"));
         assert!(files[1].1.contains("rescue FiberError"));
         assert!(!files[1].1.contains(FIBER_SEED));
-        assert!(files[2].1.starts_with("require_relative \"runtime/wasm_slot\"\n"));
+        assert!(files[2].1.starts_with("require_relative \"runtime/openssl_wasi\"\nrequire_relative \"runtime/wasm_slot\"\n"));
         assert_eq!(files[3].1, "require_relative \"timeout\"\n");
         assert!(!files[4].1.contains("require \"openssl\""));
         assert!(!files[4].1.contains("OpenSSL::Cipher"));
         assert!(files[4].1.contains("NotImplementedError"));
         assert!(files[4].1.contains("cookies.encrypted / MessageEncryptor"));
         assert!(files.iter().any(|(path, body)| path == "runtime/wasm_slot.rb" && body.contains("module WasmSlot")));
+    }
+
+    #[test]
+    fn swaps_net_http_and_openssl_for_stand_ins() {
+        let mut files = vec![
+            (
+                "runtime/net_http.rb".to_string(),
+                "require \"openssl\"\nrequire \"net/http\"\n".to_string(),
+            ),
+            (
+                "app/models/sponge.rb".to_string(),
+                "require \"openssl\"\nrequire 'openssl'\nOpenSSL::SSL::VERIFY_PEER\n".to_string(),
+            ),
+            (
+                "boot.rb".to_string(),
+                "require_relative \"runtime/sqlite_adapter\"\n".to_string(),
+            ),
+        ];
+        apply(&mut files);
+        assert!(!files[0].1.contains("require \"net/http\""));
+        assert!(files[0].1.contains("raise SocketError"));
+        assert_eq!(files[1].1, "OpenSSL::SSL::VERIFY_PEER\n");
+        assert!(files[2].1.starts_with(
+            "require_relative \"runtime/openssl_wasi\"\nrequire_relative \"runtime/wasm_slot\"\n"
+        ));
+        let openssl = files
+            .iter()
+            .find(|(path, _)| path == "runtime/openssl_wasi.rb")
+            .map(|(_, body)| body.as_str())
+            .unwrap_or("");
+        assert!(openssl.contains("class SSLError"));
+        assert!(openssl.contains("SecureRandom.random_bytes"));
     }
 
     #[test]
