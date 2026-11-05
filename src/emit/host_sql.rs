@@ -13,9 +13,16 @@
 //! exports `rh_invoke`. A nested `transaction` joins the open frame.
 //! SQL/1 is unchanged. The sqlite pool remains the default when the
 //! variable is unset.
+//!
+//! In both modes `runtime/sqlite3_database.rb`, when the tree has it,
+//! becomes `runtime/spinel/sqlite3_database_host.rb`. The libsqlite3
+//! version reads the FFI module `SQL` from `runtime/db.rb`, which a host
+//! build does not load. The stand-in keeps `SQLite3::Database`'s surface
+//! and raises `SQLite3::CantOpenException` when a program opens one.
 
 const DB_HOST: &str = include_str!("../../runtime/spinel/db_host.rb");
 const DB_HOST_SQL2: &str = include_str!("../../runtime/spinel/db_host_sql2.rb");
+const SQLITE3_DATABASE_HOST: &str = include_str!("../../runtime/spinel/sqlite3_database_host.rb");
 
 const SQL2_TRANSACTION: &str = "\
     def self.transaction(isolation: nil, requires_new: nil, joinable: true)\n\
@@ -56,6 +63,16 @@ pub fn apply(files: &mut Vec<(String, String)>) {
     if !files.iter().any(|(path, _)| path == "runtime/db_host.rb") {
         files.push(("runtime/db_host.rb".to_string(), DB_HOST.to_string()));
     }
+    stand_in_sqlite3_database(files);
+}
+
+fn stand_in_sqlite3_database(files: &mut [(String, String)]) {
+    if let Some((_, content)) = files
+        .iter_mut()
+        .find(|(path, _)| path == "runtime/sqlite3_database.rb")
+    {
+        *content = SQLITE3_DATABASE_HOST.to_string();
+    }
 }
 
 pub fn apply_sql2(files: &mut Vec<(String, String)>) {
@@ -76,6 +93,7 @@ pub fn apply_sql2(files: &mut Vec<(String, String)>) {
     } else {
         files.push(("runtime/db_host.rb".to_string(), DB_HOST_SQL2.to_string()));
     }
+    stand_in_sqlite3_database(files);
 }
 
 fn rewrite_transaction(content: &mut String) {
@@ -172,6 +190,55 @@ mod tests {
         assert!(connection.1.contains("Db.host_frame?"));
         assert!(connection.1.contains("def with_lock"));
         assert!(!connection.1.contains("Db.exec(\"BEGIN\")"));
+    }
+
+    fn tree_with_sqlite3_database() -> Vec<(String, String)> {
+        vec![
+            ("boot.rb".to_string(), "require_relative \"runtime/db\"\n".to_string()),
+            (
+                "runtime/sqlite3_database.rb".to_string(),
+                include_str!("../../runtime/spinel/sqlite3_database.rb").to_string(),
+            ),
+        ]
+    }
+
+    fn sqlite3_database(files: &[(String, String)]) -> &str {
+        &files
+            .iter()
+            .find(|(path, _)| path == "runtime/sqlite3_database.rb")
+            .expect("runtime/sqlite3_database.rb")
+            .1
+    }
+
+    #[test]
+    fn both_modes_replace_the_libsqlite3_database_with_the_stand_in() {
+        let modes: [(&str, fn(&mut Vec<(String, String)>)); 2] =
+            [("SQL/1", apply), ("SQL/2", apply_sql2)];
+        for (which, apply_mode) in modes {
+            let mut files = tree_with_sqlite3_database();
+            apply_mode(&mut files);
+            let database = sqlite3_database(&files);
+            assert_eq!(database, SQLITE3_DATABASE_HOST, "{which}");
+            assert!(!database.contains("SQL::"), "{which}: {database}");
+            assert!(database.contains("raise SQLite3::CantOpenException"), "{which}");
+
+            let mut without = vec![("boot.rb".to_string(), "require_relative \"runtime/db\"\n".to_string())];
+            apply_mode(&mut without);
+            assert!(
+                !without.iter().any(|(path, _)| path == "runtime/sqlite3_database.rb"),
+                "{which} added runtime/sqlite3_database.rb to a tree that had none"
+            );
+        }
+    }
+
+    #[test]
+    fn unset_flag_keeps_the_libsqlite3_database() {
+        let mut files = tree_with_sqlite3_database();
+        apply_if_requested(&mut files);
+        assert_eq!(
+            sqlite3_database(&files),
+            include_str!("../../runtime/spinel/sqlite3_database.rb")
+        );
     }
 
     #[test]
