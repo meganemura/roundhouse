@@ -4551,6 +4551,8 @@ fn target_files_inner(
                     carry_extension_gems(app, fixture, &mut files)?;
                     let mut files = spin_shape(files)?;
                     apply_spinel_int_overflow(&mut files, app);
+                    // No-op unless ROUNDHOUSE_WASI=1: a wasm32-wasi program has no zoneinfo.
+                    crate::emit::wasi_tzdata::apply_if_requested(&mut files);
                     Ok(files)
                 })
             })

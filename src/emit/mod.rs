@@ -9,6 +9,8 @@ pub mod cgi_entry;
 pub mod crystal;
 pub mod csharp;
 pub mod diagnostics;
+// Out of order on purpose: the other wasi passes append after `typescript`.
+pub mod wasi_tzdata;
 pub mod elixir;
 pub mod fractal;
 pub mod futamura;
