@@ -108,6 +108,7 @@ fn both_host_adapters_define_every_contract_method() {
 // no-ops and `Db.invoke` answers the given host replies in order.
 fn run_adapter(file: &str, replies: &[&str], body: &str) -> std::process::Output {
     let path = format!("{}/runtime/spinel/{file}", env!("CARGO_MANIFEST_DIR"));
+    let relation = format!("{}/runtime/ruby/active_record/relation.rb", env!("CARGO_MANIFEST_DIR"));
     let script = format!(
         r##"class Module
   def ffi_source(*) = nil
@@ -117,6 +118,9 @@ end
 module HostDb
   def self.sp_rh_set_invoke(*) = nil
 end
+module ActiveRecord
+end
+load {relation:?}
 load {path:?}
 module Db
   SENT = []
@@ -164,6 +168,27 @@ Db.finalize(stmt)
         assert!(
             out.status.success(),
             "{which} exec_returning failed:\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
+/// The relation marks each bound value with \x01 and \x02 so a native
+/// adapter can lift it into a placeholder. The host gets SQL text, and
+/// D1 refuses the marks as tokens, so each adapter writes them inline.
+#[test]
+fn both_host_adapters_send_bind_marks_inline() {
+    let body = r##"marked = "SELECT v FROM k WHERE (k.key = \x01'a''b'\x02) AND n = \x013\x02 LIMIT 1"
+stmt = Db.prepare(marked)
+Db.step?(stmt)
+Db.exec("DELETE FROM k WHERE id = \x017\x02")
+check("sent", Db::SENT, ["SELECT v FROM k WHERE (k.key = 'a''b') AND n = 3 LIMIT 1", "DELETE FROM k WHERE id = 7"])
+"##;
+    for (file, which) in ADAPTERS {
+        let out = run_adapter(file, &["S\n.\nv\n", "U\n1\n"], body);
+        assert!(
+            out.status.success(),
+            "{which} sent a bind mark to the host:\n{}",
             String::from_utf8_lossy(&out.stderr)
         );
     }

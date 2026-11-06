@@ -283,6 +283,7 @@ module Db
 
   def self.exec(sql)
     boot
+    sql = ActiveRecord::Relation.inline_sql(sql.to_s)
     word = txn_word(sql)
     if word == "BEGIN"
       @txn_depth = 0 if @txn_depth.nil?
@@ -306,10 +307,12 @@ module Db
     0
   end
 
+  # The host gets the SQL with each bind mark written inline: the
+  # marks are \x01 and \x02 bytes, and D1 refuses them as tokens.
   def self.prepare(sql)
     boot
     stmt = DbStmt.new
-    stmt.sql = sql.to_s
+    stmt.sql = ActiveRecord::Relation.inline_sql(sql.to_s)
     @stmts << stmt
     @stmts.length - 1
   end
@@ -422,6 +425,7 @@ module Db
   # HOST_TX_BEGIN the host queues the write and answers I or U without
   # rows, so this raises instead of returning an empty set.
   def self.exec_returning(sql)
+    sql = ActiveRecord::Relation.inline_sql(sql.to_s)
     stmt = prepare(sql)
     cursor = @stmts[stmt]
     lines = reply_lines(invoke(sql))
