@@ -264,3 +264,20 @@ puts "ok"
         );
     }
 }
+
+/// A NUL ends SQL text, so a packed binary value goes to the host as
+/// a BLOB literal, as `runtime/spinel/db.rb` writes it for libsqlite3.
+#[test]
+fn both_host_adapters_write_packed_bytes_as_a_blob() {
+    let body = r##"check("nul", Db.escape_string("\x00\x00\x01"), "X'000001'")
+check("text", Db.escape_string("it's"), "'it''s'")
+"##;
+    for (file, which) in ADAPTERS {
+        let out = run_adapter(file, &[], body);
+        assert!(
+            out.status.success(),
+            "{which} quoted packed bytes as text:\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}

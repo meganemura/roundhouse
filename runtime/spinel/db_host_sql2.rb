@@ -175,8 +175,19 @@ module Db
     "host"
   end
 
+  # As in runtime/spinel/db.rb: bytes no quoted literal can carry are a
+  # BLOB literal. A NUL ends the statement text, so D1 refused lobsters'
+  # comment insert, whose `confidence_order` is three packed bytes.
   def self.escape_string(s)
-    "'" + s.to_s.gsub("'", "''") + "'"
+    str = s.to_s
+    return "X'" + str.unpack1("H*") + "'" if Db.blob_bytes?(str)
+    "'" + str.gsub("'", "''") + "'"
+  end
+
+  def self.blob_bytes?(str)
+    return true if str.include?("\0")
+    return !str.valid_encoding? unless str.encoding == Encoding::ASCII_8BIT
+    !str.dup.force_encoding("UTF-8").valid_encoding?
   end
 
   def self.escape_int(n)
