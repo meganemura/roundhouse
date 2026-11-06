@@ -67,6 +67,20 @@ class WasmQueue
   end
 end
 
+class WasmDoneSlot
+  def join(_limit = nil)
+    self
+  end
+
+  def kill
+    self
+  end
+
+  def alive?
+    false
+  end
+end
+
 module WasmSlot
   def self.bag
     @bag ||= {}
@@ -85,8 +99,11 @@ module WasmSlot
   end
 
   # Run the block on this call. There is no second thread to switch to.
+  # The handle is a thread that has already finished: Timeout.timeout
+  # joins its worker, and a nil handle raised NoMethodError there after
+  # every block, which lobsters' Sponge then reported as a DNS failure.
   def self.spawn(*args)
     yield(*args) if block_given?
-    nil
+    WasmDoneSlot.new
   end
 end
