@@ -24,14 +24,28 @@ const DISPATCH_WITH_SCRIPT: &str = "\
 const EMPTY_SCRIPT: &str = "\"SCRIPT_NAME\" => \"\"";
 const REQUEST_SCRIPT: &str = "\"SCRIPT_NAME\" => req.script_name.to_s";
 
+const BOOT: &str = "require_relative \"boot\"\n";
+// The response is the only thing a CGI program may write to stdout, and
+// the entry writes it through STDOUT. Lobsters' heinous_inline_partial
+// initializer logs with `Logger.new($stdout)` at boot, and that line
+// came out ahead of the Status line, so the host read no status.
+const BOOT_ON_STDERR: &str = "$stdout = $stderr unless $roundhouse_cgi_library_only\nrequire_relative \"boot\"\n";
+
 pub fn apply(files: &mut [(String, String)]) {
     for (path, content) in files.iter_mut() {
         if path == "main.rb" {
+            send_app_output_to_stderr(content);
             rewrite_dispatch(content);
             splice_tail(content);
         } else if path == "app/route_helpers.rb" {
             mount_route_helpers(content);
         }
+    }
+}
+
+fn send_app_output_to_stderr(content: &mut String) {
+    if !content.contains(BOOT_ON_STDERR) {
+        *content = content.replacen(BOOT, BOOT_ON_STDERR, 1);
     }
 }
 
@@ -176,6 +190,20 @@ mod tests {
         assert!(helpers.contains("def self.post_path(id)\n    mount(begin\n"));
         assert!(helpers.contains("def self.query_suffix(extra)\n    extra\n"));
         assert!(!helpers.contains("def self.query_suffix(extra)\n    mount(begin"));
+    }
+
+    #[test]
+    fn app_output_goes_to_stderr_before_boot() {
+        let mut files = vec![(
+            "main.rb".to_string(),
+            "# entry\nrequire_relative \"boot\"\nrequire_relative \"runtime/cgi_io\"\n# Unconditional entry\nTep::Server::Threaded.new\n".to_string(),
+        )];
+        apply(&mut files);
+        apply(&mut files);
+        let main = &files[0].1;
+        assert_eq!(main.matches("$stdout = $stderr").count(), 1);
+        assert!(main.find("$stdout = $stderr").unwrap() < main.find("require_relative \"boot\"").unwrap());
+        assert!(main.contains("Roundhouse::Cgi.write_response(STDOUT"));
     }
 
     #[test]
