@@ -15453,6 +15453,7 @@ fn apply_spinel_int_overflow(files: &mut Vec<(String, String)>, app: &App) {
     // wasm32-wasi cannot name Thread or allocate a fiber stack. No-op
     // unless ROUNDHOUSE_WASI=1, so the native spinel binary is unchanged.
     crate::emit::wasi_concurrency::apply_if_requested(files);
+    crate::emit::wasi_host_cable::apply_if_requested(files);
     let Some(mode) = app.spinel_int_overflow.as_deref() else { return };
     let flag = format!("--int-overflow={mode}");
     let Some((_, makefile)) = files.iter_mut().find(|(p, _)| p == "Makefile") else { return };
