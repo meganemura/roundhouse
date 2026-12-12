@@ -59,6 +59,18 @@ fn rewrite_dispatch(content: &mut String) {
 }
 
 fn splice_tail(content: &mut String) {
+    // main.rb used to end with the server start under MARKER. Now it is a
+    // library that starts nothing (bin/blog.rb calls Main.start), so the
+    // entry goes at its end and the host compiles main.rb as the root.
+    if content.contains("def self.start(argv)") && !content.contains(MARKER) {
+        if !content.contains("module Cgi\n") {
+            if !content.ends_with('\n') {
+                content.push('\n');
+            }
+            content.push_str(CGI_ENTRY);
+        }
+        return;
+    }
     let Some(at) = content.find(MARKER) else {
         return;
     };
