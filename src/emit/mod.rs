@@ -26,6 +26,7 @@ pub mod swift;
 pub mod typescript;
 pub mod wasi_concurrency;
 pub mod wasi_host_cable;
+pub mod wasi_host_crypto;
 
 use std::path::PathBuf;
 
