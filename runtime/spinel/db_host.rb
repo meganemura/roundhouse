@@ -136,6 +136,41 @@ module Db
     0
   end
 
+  # One database and one request per instance: a connection handle is
+  # the shared one, as on PostgreSQL (db.rbs).
+  def self.connection_slot(_base)
+    -1
+  end
+
+  def self.enter_slot(_slot, _base)
+    nil
+  end
+
+  def self.hold_slot(_slot, _base)
+    nil
+  end
+
+  def self.leave_slot
+    nil
+  end
+
+  # The relations whose `scoping { }` block runs now, innermost last
+  # (relation.rb). Nil until the first push.
+  def self._current_scopes
+    Thread.current[:ar_current_scopes]
+  end
+
+  def self._push_current_scope(scope)
+    scopes = Thread.current[:ar_current_scopes]
+    if scopes.nil?
+      scopes = [scope]
+      Thread.current[:ar_current_scopes] = scopes
+    else
+      scopes << scope
+    end
+    scopes
+  end
+
   def self.adapter_name
     "host"
   end
