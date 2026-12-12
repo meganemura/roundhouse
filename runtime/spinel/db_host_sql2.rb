@@ -206,6 +206,16 @@ module Db
     scopes
   end
 
+  # The host runs each statement on its own; a read snapshot holds
+  # nothing open here.
+  def self.read_snapshot_begin
+    true
+  end
+
+  def self.read_snapshot_end
+    true
+  end
+
   def self.adapter_name
     "host"
   end
