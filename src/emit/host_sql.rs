@@ -64,6 +64,20 @@ pub fn apply(files: &mut Vec<(String, String)>) {
         files.push(("runtime/db_host.rb".to_string(), DB_HOST.to_string()));
     }
     stand_in_sqlite3_database(files);
+    skip_database_directory(files);
+}
+
+// The host owns the database, and a WASI program has no directory to
+// make: SqliteAdapter.configure would raise ENOENT on `storage` before
+// the first request.
+fn skip_database_directory(files: &mut [(String, String)]) {
+    const MKDIR: &str = "    create_parent_directory(database_path)\n";
+    if let Some((_, content)) = files
+        .iter_mut()
+        .find(|(path, _)| path == "runtime/sqlite_adapter.rb")
+    {
+        *content = content.replacen(MKDIR, "", 1);
+    }
 }
 
 fn stand_in_sqlite3_database(files: &mut [(String, String)]) {
@@ -94,6 +108,7 @@ pub fn apply_sql2(files: &mut Vec<(String, String)>) {
         files.push(("runtime/db_host.rb".to_string(), DB_HOST_SQL2.to_string()));
     }
     stand_in_sqlite3_database(files);
+    skip_database_directory(files);
 }
 
 fn rewrite_transaction(content: &mut String) {
