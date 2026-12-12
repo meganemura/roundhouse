@@ -98,6 +98,15 @@ fn tzdata_source(zones: &[(String, Vec<u8>)]) -> String {
          # wasm32-wasi program has no /usr/share/zoneinfo to read from.\n\
          module ActiveSupport\n  def self.wasi_tzif(iana)\n    case iana\n",
     );
+    if zones.is_empty() {
+        // Prism refuses a `case` with an `else` and no `when` (an app
+        // that names no time zone). The empty answer stays an Array of
+        // Integer, so the readers keep their type; a bare `[]` would
+        // leave the element type open.
+        out.truncate(out.len() - "    case iana\n".len());
+        out.push_str("    _ = iana\n    none = [0]\n    none.clear\n    none\n  end\nend\n");
+        return out;
+    }
     for (iana, bytes) in zones {
         out.push_str(&format!("    when {iana:?}\n      ["));
         let list: Vec<String> = bytes.iter().map(|b| b.to_string()).collect();
@@ -156,6 +165,7 @@ mod tests {
         apply(&mut files, &|_| None);
         let data = &files.iter().find(|(p, _)| p == "runtime/wasi_tzdata.rb").unwrap().1;
         assert!(!data.contains("when"));
+        assert!(!data.contains("case"), "Prism refuses a case with no when");
         assert!(files[0].1.contains("raise ArgumentError, \"Invalid Timezone: #{raw}\" if b.empty?"));
     }
 
