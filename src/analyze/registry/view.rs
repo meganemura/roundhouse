@@ -216,6 +216,14 @@ pub(in crate::analyze) fn register(
         Symbol::from("tag"),
         Ty::Class { id: ClassId(Symbol::from("ActionView::Helpers::TagHelper::TagBuilder")), args: vec![].into() },
     );
+    // turbo-rails' `turbo_stream` (Turbo::Streams::TagBuilder): every
+    // action on it (`replace`, `append`, `remove`, `action`, ...) renders
+    // one `<turbo-stream>` element, a String. The controller side gets
+    // the same (registry/controllers.rs).
+    action_view.instance_methods.insert(
+        Symbol::from("turbo_stream"),
+        Ty::Class { id: ClassId(Symbol::from("Turbo::Streams::TagBuilder")), args: vec![].into() },
+    );
     // Flash convenience accessors — Rails 7 scaffolds emit bare
     // `notice`/`alert` in views; both read `flash[:notice]`/`[:alert]`.
     // Typed Str (not Str|Nil): consistent with the other Str-returning

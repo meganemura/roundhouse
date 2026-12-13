@@ -2769,6 +2769,11 @@ impl<'a> BodyTyper<'a> {
                 if id.0.as_str() == "ActionView::Helpers::TagHelper::TagBuilder" {
                     return Ty::Str;
                 }
+                // `turbo_stream.replace(…)` and every other stream action:
+                // one rendered `<turbo-stream>` element.
+                if id.0.as_str() == "Turbo::Streams::TagBuilder" {
+                    return Ty::Str;
+                }
 
                 // Base64 stdlib — `Base64.strict_encode64(JSON.generate(x))`
                 // appears in turbo_stream_from. All Base64 module-level

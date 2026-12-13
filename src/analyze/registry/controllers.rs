@@ -336,6 +336,12 @@ pub(in crate::analyze) fn register(
     for m in ["action_name", "controller_name", "controller_path"] {
         app_ctrl.class_methods.insert(Symbol::from(m), Ty::Str);
     }
+    // `render turbo_stream: turbo_stream.replace(...)` in a respond_to arm:
+    // the same builder the views get (registry/view.rs).
+    app_ctrl.class_methods.insert(
+        Symbol::from("turbo_stream"),
+        Ty::Class { id: ClassId(Symbol::from("Turbo::Streams::TagBuilder")), args: vec![].into() },
+    );
     // Route URL helpers (controller side — `redirect_to articles_url`).
     for name in route_helper_names {
         app_ctrl
